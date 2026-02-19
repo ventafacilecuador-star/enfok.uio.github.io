@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>EnfoK — Reveal + Parallax Depth (v2)</title>
+
+<style>
+  :root{
+    --bg:#000;
+    --fg:#fff;
+    --muted:rgba(255,255,255,.74);
+    --line:rgba(255,255,255,.10);
+    --lime:#C6FF34;
+    --purple:#3A168F; /* ink */
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);font-family:system-ui,-apple-system,Segoe UI,Roboto;overflow:hidden}
+  .hero{
+    position:relative;height:100vh;width:100vw;overflow:hidden;background:var(--bg);
+    touch-action: pan-y; /* permite scroll vertical, pero pointer drag horizontal funciona */
+  }
+
+  /* ========= Capas base ========= */
+  .layer{
+    position:absolute; inset:0;
+    display:block;
+    transform: translate3d(0,0,0);
+    will-change: transform;
+  }
+
+  /* Fondo: grids */
+  .grid{
+    position:absolute; inset:0;
+    pointer-events:none;
+  }
+  .grid.noiseGrid{
+    background:
+      linear-gradient(to right, rgba(255,255,255,.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.06) 1px, transparent 1px);
+    background-size: 84px 84px;
+    opacity:.18;
+  }
+  .grid.orderGrid{
+    background:
+      linear-gradient(to right, rgba(255,255,255,.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.08) 1px, transparent 1px);
+    background-size: 64px 64px;
+    opacity:.28;
+  }
+
+  /* Glow blobs (se moverán con parallax) */
+  .glows{
+    position:absolute; inset:-15%;
+    pointer-events:none;
+    filter: blur(0px);
+  }
+  .glows.noiseGlow{
+    background:
+      radial-gradient(900px 520px at 22% 32%, rgba(198,255,52,.12), transparent 60%),
+      radial-gradient(900px 560px at 78% 74%, rgba(58,22,143,.18), transparent 60%),
+      radial-gradient(700px 420px at 55% 35%, rgba(255,255,255,.05), transparent 65%);
+    opacity:1;
+  }
+  .glows.orderGlow{
+    background:
+      radial-gradient(920px 560px at 25% 30%, rgba(198,255,52,.08), transparent 62%),
+      radial-gradient(920px 560px at 78% 72%, rgba(58,22,143,.14), transparent 62%),
+      radial-gradient(760px 500px at 56% 44%, rgba(255,255,255,.045), transparent 70%);
+    opacity:1;
+  }
+
+  /* Base BG colors */
+  .noise{ background:#000; }
+  .order{ background:#000; }
+
+  .lime{color:var(--lime);}
+
+  /* ========= Texto de fondo (editorial) ========= */
+  .wallWrap{
+    position:absolute; inset:-12%;
+    pointer-events:none;
+    transform: rotate(-2deg);
+    will-change: transform;
+  }
+  .wall{
+    position:absolute;
+    left:50%;
+    top:50%;
+    transform: translate(-50%,-50%);
+    width:130%;
+    user-select:none; -webkit-user-select:none;
+    font-weight:900;
+    text-transform:uppercase;
+    letter-spacing:-0.05em;
+    font-size:clamp(34px,6vw,92px);
+    line-height:0.92;
+  }
+  .wall span{
+    display:block;
+    white-space:nowrap;
+    padding:10px 0;
+    text-align:left;
+  }
+
+  /* Ruido se ve más “borroso” */
+  .noise .wall{
+    opacity:.52;
+    filter: blur(2.6px) contrast(1.15);
+    color:rgba(255,255,255,.92);
+  }
+  .order .wall{
+    opacity:.92;
+    color:#fff;
+  }
+
+  /* ========= Tags ========= */
+  .tag{
+    position:absolute; top:18px; z-index:8;
+    font-weight:900;
+    letter-spacing:.08em;
+    font-size:12px;
+    text-transform:uppercase;
+    padding:8px 10px;
+    border-radius:12px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    user-select:none;
+    pointer-events:none;
+    line-height:1;
+    white-space:nowrap;
+  }
+  .tag.left{
+    left:18px;
+    color:rgba(255,255,255,.82);
+    border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.06);
+  }
+  .tag.right{
+    right:18px;
+    color:#0a0a0a;
+    background:var(--lime);
+    border:1px solid rgba(0,0,0,.18);
+  }
+
+  /* ========= Reveal mask ========= */
+  .clip{
+    position:absolute; inset:0;
+    width:50%;
+    overflow:hidden;
+    border-right: 2px solid rgba(255,255,255,.22);
+    box-shadow: 18px 0 40px rgba(0,0,0,.45);
+    will-change: width;
+  }
+
+  /* Handle */
+  .handle{
+    position:absolute;
+    left:50%; top:0; bottom:0;
+    width:54px;
+    transform: translateX(-50%);
+    display:grid; place-items:center;
+    cursor: ew-resize;
+    user-select:none;
+    z-index:9;
+    touch-action:none; /* clave: en móvil no se “traba” */
+  }
+  .knob{
+    width:46px;height:92px;border-radius:999px;
+    background:rgba(255,255,255,.09);
+    border:1px solid rgba(255,255,255,.18);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display:grid; place-items:center;
+    box-shadow: 0 18px 50px rgba(0,0,0,.45);
+  }
+  .knob::before{
+    content:"";
+    width:4px; height:38px;
+    border-radius:99px;
+    background: rgba(255,255,255,.55);
+    box-shadow: 12px 0 0 rgba(255,255,255,.30), -12px 0 0 rgba(255,255,255,.30);
+  }
+
+  /* Hint top-right */
+  .hint{
+    position:absolute; right:14px; top:14px; z-index:10;
+    padding:8px 10px;border-radius:12px;
+    background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.12);
+    color:rgba(255,255,255,.85);
+    font-size:12px;
+    user-select:none;
+    pointer-events:none;
+    white-space:nowrap;
+  }
+
+  /* ========= Copy (panel) ========= */
+  .content{
+    position:absolute;
+    left:0; right:0;
+    bottom:min(26vh,240px);
+    z-index:7;
+    pointer-events:none;
+    display:flex;
+    justify-content:center;
+    padding: 0 6vw;
+  }
+  .contentInner{
+    width:min(980px, 100%);
+    position:relative;
+  }
+
+  .glassPanel{
+    position:relative;
+    display:inline-block;
+    padding: 18px 18px 16px 18px;
+    border-radius: 22px;
+    background: rgba(0,0,0,.32);
+    border: 1px solid rgba(255,255,255,.14);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 18px 60px rgba(0,0,0,.55);
+  }
+  .glassPanel::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    border-radius:inherit;
+    pointer-events:none;
+    background:
+      radial-gradient(circle at 25% 20%, rgba(255,255,255,.10), transparent 55%),
+      radial-gradient(circle at 75% 80%, rgba(198,255,52,.06), transparent 60%);
+    opacity:.55;
+  }
+
+  .kicker{
+    display:flex;align-items:center;gap:10px;
+    color:var(--muted);
+    font-weight:900;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    font-size:12px;
+    position:relative;
+  }
+  .dot{
+    width:10px;height:10px;border-radius:99px;background:var(--lime);
+    box-shadow:0 0 0 8px rgba(198,255,52,.08);
+  }
+  h1{
+    margin:10px 0 0 0;
+    color:var(--fg);
+    font-weight:900;
+    text-transform:uppercase;
+    letter-spacing:-0.05em;
+    font-size:clamp(30px,5vw,72px);
+    line-height:0.95;
+    position:relative;
+  }
+  p{
+    margin:12px 0 0 0;
+    color:var(--muted);
+    max-width:62ch;
+    line-height:1.35;
+    font-size:clamp(14px,1.6vw,18px);
+    position:relative;
+    text-transform:uppercase; /* se ve más editorial */
+    letter-spacing:.02em;
+  }
+  .actions{
+    margin-top:16px;
+    display:flex; gap:12px; flex-wrap:wrap;
+    pointer-events:auto;
+    position:relative;
+  }
+  .btn{
+    border:none;
+    cursor:pointer;
+    padding:12px 16px;
+    border-radius:16px;
+    font-weight:900;
+    font-size:14px;
+    text-transform:uppercase;
+    letter-spacing:.06em;
+    background:rgba(255,255,255,.10);
+    color:var(--fg);
+    border:1px solid rgba(255,255,255,.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .btn.primary{
+    background:var(--lime);
+    color:#0a0a0a;
+    border:1px solid rgba(0,0,0,.18);
+  }
+
+  /* ========= Barra inferior ========= */
+  .bar{
+    position:absolute; left:0; right:0; bottom:0;
+    height:min(22vh, 220px);
+    background: linear-gradient(180deg, #3A168F 0%, #2B0F6E 100%);
+    border-top:1px solid rgba(255,255,255,.18);
+    display:flex;align-items:center;justify-content:center;
+    padding:0 6vw;
+    z-index:6;
+    text-align:center;
+  }
+
+  /* Texto barra con énfasis */
+  .barLine{
+    display:flex;
+    gap:clamp(14px,3vw,26px);
+    align-items:baseline;
+    flex-wrap:wrap;
+    justify-content:center;
+  }
+  .barWord{
+    font-weight:900;
+    text-transform:uppercase;
+    letter-spacing:-0.03em;
+    line-height:1;
+  }
+  .barWord.big{ font-size:clamp(28px,3.2vw,46px); }
+  .barWord.mid{ font-size:clamp(22px,2.5vw,36px); opacity:.92; }
+  .barWord.small{ font-size:clamp(22px,2.5vw,36px); opacity:.92; }
+  .barWord.lime{ color:var(--lime); }
+
+  /* WhatsApp flotante */
+  .wa{
+    position:fixed;
+    right:14px;
+    bottom:14px;
+    z-index:20;
+    pointer-events:auto;
+    display:inline-flex;
+    gap:10px;
+    align-items:center;
+    padding:10px 12px;
+    border-radius:999px;
+    background:rgba(0,0,0,.55);
+    border:1px solid rgba(255,255,255,.16);
+    color:#fff;
+    font-weight:900;
+    text-transform:uppercase;
+    letter-spacing:.06em;
+    font-size:12px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    cursor:pointer;
+  }
+  .waDot{
+    width:10px;height:10px;border-radius:99px;background:var(--lime);
+    box-shadow:0 0 0 8px rgba(198,255,52,.10);
+  }
+
+  /* Mobile tweaks */
+  @media (max-width: 520px){
+    .glassPanel{ padding: 16px 14px 14px 14px; border-radius:18px; }
+    .handle{ width:44px; }
+    .knob{ width:40px; height:82px; }
+
+    /* evita que tags se monten con hint en pantallas pequeñas */
+    .tag{ top:12px; font-size:11px; padding:7px 9px; }
+    .hint{ top:56px; right:12px; font-size:11px; }
+
+    .content{ bottom:min(24vh,220px); padding:0 5vw; }
+
+    .bar{ height:min(26vh, 220px); }
+  }
+</style>
+</head>
+
+<body>
+<div class="hero" id="hero">
+
+  <!-- Base: RUÍDO -->
+  <div class="layer noise" id="noiseLayer">
+    <div class="glows noiseGlow parallax" data-depth="10"></div>
+    <div class="grid noiseGrid parallax" data-depth="18"></div>
+
+    <div class="wallWrap parallax" data-depth="28">
+      <div class="wall" aria-hidden="true">
+        <span>PUBLICAS  SIN  SISTEMA  →  VENDES  LENTO</span>
+        <span>PUBLICAS  SIN  SISTEMA  →  VENDES  LENTO</span>
+        <span>PUBLICAS  SIN  SISTEMA  →  VENDES  LENTO</span>
+        <span>PUBLICAS  SIN  SISTEMA  →  VENDES  LENTO</span>
+        <span>PUBLICAS  SIN  SISTEMA  →  VENDES  LENTO</span>
+      </div>
+    </div>
+
+    <div class="tag left">RUÍDO</div>
+  </div>
+
+  <!-- Reveal: DIRECCIÓN -->
+  <div class="clip" id="clip">
+    <div class="layer order" id="orderLayer">
+      <div class="glows orderGlow parallax" data-depth="10"></div>
+      <div class="grid orderGrid parallax" data-depth="18"></div>
+
+      <div class="wallWrap parallax" data-depth="28">
+        <div class="wall" aria-hidden="true">
+          <span><span class="lime">CRITERIO</span>  →  SISTEMA  →  RESULTADO</span>
+          <span><span class="lime">CRITERIO</span>  →  SISTEMA  →  RESULTADO</span>
+          <span><span class="lime">CRITERIO</span>  →  SISTEMA  →  RESULTADO</span>
+          <span><span class="lime">CRITERIO</span>  →  SISTEMA  →  RESULTADO</span>
+          <span><span class="lime">CRITERIO</span>  →  SISTEMA  →  RESULTADO</span>
+        </div>
+      </div>
+
+      <div class="tag right">DIRECCIÓN</div>
+    </div>
+  </div>
+
+  <!-- Handle -->
+  <div class="handle" id="handle" aria-label="Arrastra para revelar">
+    <div class="knob"></div>
+  </div>
+
+  <!-- Copy -->
+  <div class="content">
+    <div class="contentInner">
+      <div class="glassPanel">
+        <div class="kicker"><span class="dot"></span> ENFOK / LANDING PAGES PREMIUM</div>
+        <h1>ARRASTRA Y SIENTE LA DIFERENCIA.</h1>
+        <p>NO ES DECORACIÓN: ES UNA DEMOSTRACIÓN INMEDIATA DE LO QUE CONSTRUIMOS. MENOS RUÍDO. MÁS DIRECCIÓN.</p>
+        <div class="actions">
+          <button class="btn primary" id="btnPropuesta">PEDIR PROPUESTA</button>
+          <button class="btn" id="btnCasos">VER CASOS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra -->
+  <div class="bar">
+    <div class="barLine">
+      <span class="barWord big">ES <span class="lime">DIRECCIÓN</span>.</span>
+      <span class="barWord mid">ES <span class="lime">SISTEMA</span>.</span>
+      <span class="barWord small">ES <span class="lime">ENFOK</span>.</span>
+    </div>
+  </div>
+
+  <div class="hint">ARRASTRA EL SEPARADOR ↔</div>
+</div>
+
+<!-- WhatsApp -->
+<button class="wa" id="waBtn" aria-label="WhatsApp EnfoK">
+  <span class="waDot"></span> WHATSAPP
+</button>
+
+<script>
+  // ========= CONFIG =========
+  const WHATSAPP_NUMBER = "593963752868"; // +593 96 375 2868 (sin + ni espacios)
+  const MSG_PROPUESTA = encodeURIComponent("Hola, quiero una propuesta para una landing page premium (EnfoK).");
+  const MSG_CASOS = encodeURIComponent("Hola, quiero ver casos/resultados de EnfoK.");
+
+  const hero = document.getElementById('hero');
+  const clip = document.getElementById('clip');
+  const handle = document.getElementById('handle');
+
+  const btnPropuesta = document.getElementById('btnPropuesta');
+  const btnCasos = document.getElementById('btnCasos');
+  const waBtn = document.getElementById('waBtn');
+
+  // ========= REVEAL (drag) =========
+  let dragging = false;
+
+  function setX(clientX){
+    const r = hero.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    clip.style.width = (x*100) + '%';
+    handle.style.left = (x*100) + '%';
+  }
+
+  // drag desde handle
+  handle.addEventListener('pointerdown', (e)=>{
+    dragging = true;
+    handle.setPointerCapture(e.pointerId);
+    setX(e.clientX);
+  });
+  handle.addEventListener('pointermove', (e)=>{
+    if(!dragging) return;
+    setX(e.clientX);
+  });
+  handle.addEventListener('pointerup', ()=> dragging = false);
+  handle.addEventListener('pointercancel', ()=> dragging = false);
+
+  // drag desde cualquier parte (excepto botones)
+  hero.addEventListener('pointerdown', (e)=>{
+    if(e.target.closest('button')) return;
+    dragging = true;
+    setX(e.clientX);
+  });
+  hero.addEventListener('pointermove', (e)=>{
+    if(!dragging) return;
+    setX(e.clientX);
+  });
+  window.addEventListener('pointerup', ()=> dragging = false);
+
+  // Inicial centrado
+  function centerReveal(){ setX(window.innerWidth * 0.50); }
+  centerReveal();
+  window.addEventListener('resize', centerReveal);
+
+  // ========= PARALLAX DEPTH LAYERS =========
+  // Move multiple layers based on pointer position (mouse) or touch position (finger).
+  // Works on both RUÍDO and DIRECCIÓN because both contain .parallax nodes.
+  const parallaxNodes = Array.from(document.querySelectorAll('.parallax'));
+
+  let targetPX = 0, targetPY = 0;
+  let currentPX = 0, currentPY = 0;
+
+  function setParallaxTarget(clientX, clientY){
+    const r = hero.getBoundingClientRect();
+    const nx = ((clientX - r.left) / r.width) * 2 - 1;   // -1..1
+    const ny = ((clientY - r.top) / r.height) * 2 - 1;  // -1..1
+    targetPX = Math.max(-1, Math.min(1, nx));
+    targetPY = Math.max(-1, Math.min(1, ny));
+  }
+
+  // Para mouse: siempre que se mueva dentro del hero
+  hero.addEventListener('pointermove', (e)=>{
+    // si está arrastrando el separador, igual actualizamos parallax (se siente más vivo)
+    setParallaxTarget(e.clientX, e.clientY);
+  });
+
+  // Para que no se quede “muerto” cuando sales del hero
+  hero.addEventListener('pointerleave', ()=>{
+    targetPX = 0; targetPY = 0;
+  });
+
+  // Animación suave (lerp)
+  function raf(){
+    currentPX += (targetPX - currentPX) * 0.09;
+    currentPY += (targetPY - currentPY) * 0.09;
+
+    for(const node of parallaxNodes){
+      const depth = Number(node.getAttribute('data-depth') || 10); // px max
+      // Movemos un poco más en X que en Y (sensación editorial)
+      const tx = -currentPX * depth;
+      const ty = -currentPY * (depth * 0.55);
+      node.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+    }
+    requestAnimationFrame(raf);
+  }
+  requestAnimationFrame(raf);
+
+  // ========= CTA (WhatsApp) =========
+  function openWhatsApp(message){
+    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${message}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  btnPropuesta.addEventListener('click', ()=> openWhatsApp(MSG_PROPUESTA));
+  btnCasos.addEventListener('click', ()=> openWhatsApp(MSG_CASOS));
+  waBtn.addEventListener('click', ()=> openWhatsApp(MSG_PROPUESTA));
+</script>
+</body>
+</html>
